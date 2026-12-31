@@ -1,4 +1,4 @@
--- NX CHEAT ENGINE v1.5 — Operation Z-Day
+-- NX CHEAT ENGINE v1.7 — Operation Z-Day
 local KEY_URL = "https://raw.githubusercontent.com/ANONIMCHR/key-cheat/refs/heads/main/keys.json"
 
 local P=game:GetService("Players")
@@ -9,25 +9,22 @@ local TS_=game:GetService("TeleportService")
 local LP=P.LocalPlayer
 local WS=workspace
 
--- HWID
 local HWID=(function()
   if gethwid then local o,i=pcall(gethwid); if o and i then return i end end
   local o,i=pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
   return o and i or "UNKNOWN"
 end)()
 
--- LOG
 local Logs={}
 local LogRebuild
 local function log(m)
   local line=string.format("[%s] %s",os.date("%H:%M:%S"),tostring(m))
   table.insert(Logs,line)
-  if #Logs>200 then table.remove(Logs,1) end
+  if #Logs>250 then table.remove(Logs,1) end
   if LogRebuild then LogRebuild() end
   print("[NX] "..tostring(m))
 end
 
--- KEY DB
 local function fetchDB()
   local o,b=pcall(function() return game:HttpGet(KEY_URL) end)
   if not o or not b or #b<2 then return nil,"fetch_failed" end
@@ -49,27 +46,28 @@ local function checkKey(k,db)
   return false,nil,"not_found"
 end
 
--- STATE
 local S={
-  ESP=false,Lines=false,IK=false,AD=false,Trans=false,
+  ESP=false,ZESP=true,PESP=true,Lines=false,IK=false,AD=false,Trans=false,
   Fly=false,FlySpeed=80,Speed=false,SpdVal=60,
   AntiAFK=false,Aura=false,AuraR=60,
-  AdminDetect=false,AutoHop=true,HopCooldown=15
+  AdminDetect=false,AutoHop=true,HopCooldown=15,
+  InfiniteAmmo=false,ACBypass=false
 }
 local AdminWatchlist={}
 local Ses={key=nil,entry=nil}
 
--- RECENT CALLS
 local RecentCalls={}
 local capR,capA
+local MoneyCapture=nil
+local UnlockCapture=nil
+
 local function pushCall(name,args,isFunc)
   local types={}
   for _,v in ipairs(args) do types[#types+1]=typeof(v) end
   table.insert(RecentCalls,{name=name,types=table.concat(types,","),time=os.date("%H:%M:%S"),isFunc=isFunc})
-  if #RecentCalls>40 then table.remove(RecentCalls,1) end
+  if #RecentCalls>60 then table.remove(RecentCalls,1) end
 end
 
--- NAME MATCHERS
 local function combatName(n)
   n=n:lower()
   for _,p in ipairs{"damage","hit","attack","kill","shoot","fire","strike","melee","zombie","dead"} do
@@ -79,14 +77,28 @@ local function combatName(n)
 end
 local function unlockName(n)
   n=n:lower()
-  for _,p in ipairs{"unlock","purchase","equip","skin","weapon","claim","reward","buy","shop"} do
+  for _,p in ipairs{"unlock","purchase","equip","skin","weapon","claim","reward","buy","shop","select"} do
     if n:find(p,1,true) then return true end
   end
   return false
 end
 local function moneyName(n)
   n=n:lower()
-  for _,p in ipairs{"money","credit","cash","coin","currency","wallet","balance","gold"} do
+  for _,p in ipairs{"money","credit","cash","coin","currency","wallet","balance","gold","reward","earn","addmoney","givemoney"} do
+    if n:find(p,1,true) then return true end
+  end
+  return false
+end
+local function ammoName(n)
+  n=n:lower()
+  for _,p in ipairs{"changemagandammo","ammo","magazine","reload"} do
+    if n:find(p,1,true) then return true end
+  end
+  return false
+end
+local function kickBanName(n)
+  n=n:lower()
+  for _,p in ipairs{"kick","ban","anticheat","ac_","detect","report","flag"} do
     if n:find(p,1,true) then return true end
   end
   return false
@@ -100,7 +112,6 @@ local function allRemotes()
   return t
 end
 
--- FIRE
 local function fire(r,...)
   local a={...}
   local o=pcall(function()
@@ -120,6 +131,13 @@ if hookfunction then
       local a={...}
       pushCall(self.Name,a,false)
       if combatName(self.Name) then capR=self capA=a end
+      if moneyName(self.Name) then
+        MoneyCapture={remote=self,args=a,name=self.Name,time=os.date("%H:%M:%S")}
+        log("MONEY REMOTE: "..self.Name.." args="..#a)
+      end
+      if unlockName(self.Name) then
+        UnlockCapture={remote=self,args=a,name=self.Name,time=os.date("%H:%M:%S")}
+      end
       return old(self,...)
     end)
     p:Destroy()
@@ -131,6 +149,10 @@ if hookfunction then
       local a={...}
       pushCall(self.Name,a,true)
       if combatName(self.Name) then capR=self capA=a end
+      if moneyName(self.Name) then
+        MoneyCapture={remote=self,args=a,name=self.Name,time=os.date("%H:%M:%S")}
+        log("MONEY REMOTE: "..self.Name.." args="..#a)
+      end
       return old(self,...)
     end)
     p:Destroy()
@@ -138,7 +160,6 @@ if hookfunction then
   spyOK=ok1 or ok2
 end
 
--- ZOMBIES
 local function zombies()
   local t={}
   local function check(m)
@@ -157,16 +178,73 @@ local function zombies()
   return t
 end
 
--- ADMIN DETECTION
-local function isAdminPlayer(pl)
+-- UNLIMITED AMMO
+local OldNamecall
+local AmmoHookActive=false
+local function installAmmoHook()
+  if AmmoHookActive then return true end
+  if not hookmetamethod then log("ammo: no hookmetamethod"); return false end
+  local ok=pcall(function()
+    OldNamecall=hookmetamethod(game,"__namecall",newcclosure(function(self,...)
+      local method=getnamecallmethod()
+      if method=="FireServer" or method=="InvokeServer" then
+        if S.InfiniteAmmo and ammoName(tostring(self)) then
+          local args={...}
+          if #args>=2 and type(args[2])=="number" then
+            args[2]=999999
+            return OldNamecall(self,table.unpack(args))
+          end
+          for i=1,#args do
+            if type(args[i])=="number" and args[i]<1000 then args[i]=999999 end
+          end
+          return OldNamecall(self,table.unpack(args))
+        end
+      end
+      return OldNamecall(self,...)
+    end))
+  end)
+  AmmoHookActive=ok
+  log("ammo hook: "..(ok and "ACTIVE" or "FAILED"))
+  return ok
+end
+
+-- AC BYPASS
+local ACHookActive=false
+local function installACHook()
+  if ACHookActive then return true end
+  if not hookmetamethod then log("ac: no hookmetamethod"); return false end
+  local ok=pcall(function()
+    local oldAC
+    oldAC=hookmetamethod(game,"__namecall",newcclosure(function(self,...)
+      local method=getnamecallmethod()
+      local name=tostring(self):lower()
+      if S.ACBypass then
+        if method=="FireServer" or method=="InvokeServer" then
+          if kickBanName(name) then
+            log("AC BYPASS: blocked "..tostring(self))
+            return nil
+          end
+        end
+        if name=="kick" and self==LP then
+          log("AC BYPASS: blocked self-kick")
+          return nil
+        end
+      end
+      return oldAC(self,...)
+    end))
+  end)
+  ACHookActive=ok
+  log("ac hook: "..(ok and "ACTIVE" or "FAILED"))
+  return ok
+end
+
+-- STAFF
+local function isStaffPlayer(pl)
   if pl==LP then return false,"self" end
   for _,a in ipairs(AdminWatchlist) do
-    if pl.Name:lower()==a:lower() or pl.DisplayName:lower()==a:lower() then
-      return true,"watchlist:"..a
-    end
+    if pl.Name:lower()==a:lower() then return true,"watchlist:"..a end
   end
-  local nm=pl.Name:lower()
-  local dn=pl.DisplayName:lower()
+  local nm=pl.Name:lower() local dn=pl.DisplayName:lower()
   for _,pat in ipairs{"admin","owner","mod","creator","staff","dev_","_dev","zdaydev"} do
     if nm:find(pat,1,true) then return true,"name:"..pat end
     if dn:find(pat,1,true) then return true,"display:"..pat end
@@ -178,11 +256,8 @@ local function isAdminPlayer(pl)
       if kl:find("admin") or kl:find("owner") or kl:find("rank") or kl:find("role") or kl:find("perm") then
         if type(v)=="string" and v~="" and v:lower()~="player" and v:lower()~="member" and v:lower()~="user" then
           return true,"attr:"..k.."="..tostring(v)
-        elseif type(v)=="number" and v>0 then
-          return true,"attr:"..k.."="..tostring(v)
-        elseif v==true then
-          return true,"attr:"..k.."=true"
-        end
+        elseif type(v)=="number" and v>0 then return true,"attr:"..k.."="..tostring(v)
+        elseif v==true then return true,"attr:"..k.."=true" end
       end
     end
   end
@@ -205,31 +280,19 @@ local function isAdminPlayer(pl)
       end
     end
   end
-  local bp=pl:FindFirstChild("Backpack")
-  if bp then
-    for _,tool in ipairs(bp:GetChildren()) do
-      if tool:IsA("Tool") then
-        local tn=tool.Name:lower()
-        if tn:find("admin") or tn:find("ban") or tn:find("kick") or tn:find("command") or tn:find("cmd") or tn:find("god") then
-          return true,"bp_tool:"..tool.Name
-        end
-      end
-    end
-  end
   return false
 end
 
--- SERVER HOP
+-- HOP
 local lastHop=0
 local hopping=false
 local function hopToQuietServer()
   if hopping then return end
-  if tick()-lastHop < S.HopCooldown then
+  if tick()-lastHop<S.HopCooldown then
     log("hop cooldown: "..math.ceil(S.HopCooldown-(tick()-lastHop)).."s")
     return
   end
-  hopping=true
-  lastHop=tick()
+  hopping=true lastHop=tick()
   log("scanning servers...")
   local placeId=game.PlaceId
   local ok,body=pcall(function()
@@ -238,15 +301,13 @@ local function hopToQuietServer()
   if not ok or not body then
     log("server list failed, random hop")
     pcall(function() TS_:Teleport(placeId) end)
-    hopping=false
-    return
+    hopping=false return
   end
   local ok2,data=pcall(function() return HS:JSONDecode(body) end)
   if not ok2 or type(data)~="table" or not data.data then
     log("parse failed, random hop")
     pcall(function() TS_:Teleport(placeId) end)
-    hopping=false
-    return
+    hopping=false return
   end
   local best,bestCount=nil,math.huge
   for _,srv in ipairs(data.data) do
@@ -264,10 +325,7 @@ local function hopToQuietServer()
   if best then
     log("hopping to server with "..bestCount.." players")
     local ok3,err=pcall(function() TS_:TeleportToPlaceInstance(placeId,best.id,LP) end)
-    if not ok3 then
-      log("hop err: "..tostring(err))
-      pcall(function() TS_:Teleport(placeId) end)
-    end
+    if not ok3 then log("hop err: "..tostring(err)) pcall(function() TS_:Teleport(placeId) end) end
   else
     log("no other server, random hop")
     pcall(function() TS_:Teleport(placeId) end)
@@ -285,9 +343,9 @@ local function setAdminDetect(on)
       setAdminDetect._last=tick()
       for _,pl in ipairs(P:GetPlayers()) do
         if pl~=LP then
-          local isAdm,why=isAdminPlayer(pl)
+          local isAdm,why=isStaffPlayer(pl)
           if isAdm then
-            log("ADMIN DETECTED: "..pl.Name.." ("..(why or "?")..")")
+            log("STAFF DETECTED: "..pl.Name.." ("..(why or "?")..")")
             if S.AutoHop and tick()-lastHop>=S.HopCooldown then
               log("auto-hopping to quiet server")
               task.spawn(hopToQuietServer)
@@ -297,10 +355,10 @@ local function setAdminDetect(on)
         end
       end
     end)
-    log("admin detect ON")
+    log("staff detect ON")
   else
     if admC then admC:Disconnect() admC=nil end
-    log("admin detect OFF")
+    log("staff detect OFF")
   end
 end
 
@@ -323,6 +381,7 @@ local function hi(m,c)
   h.OutlineColor=c
   return h
 end
+local lastESPCount={z=0,p=0}
 local function updESP()
   if not S.ESP then clearESP() return end
   local cam=WS.CurrentCamera
@@ -330,28 +389,16 @@ local function updESP()
   local vp=cam.ViewportSize
   local org=Vector2.new(vp.X/2,vp.Y)
   local seen={}
-  for _,m in ipairs(zombies()) do
-    local r=EO[m] or {}; EO[m]=r; seen[m]=true
-    r.h=hi(m,Color3.fromRGB(255,60,60))
-    if S.Lines and Drawing then
-      if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(255,80,80) r.l.Transparency=1 end
-      local hr=m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head")
-      if hr then
-        local p,on=cam:WorldToViewportPoint(hr.Position)
-        if on then r.l.From=org r.l.To=Vector2.new(p.X,p.Y) r.l.Visible=true
-        else r.l.Visible=false end
-      end
-    end
-  end
-  for _,pl in ipairs(P:GetPlayers()) do
-    if pl~=LP and pl.Character then
-      seen[pl]=true
-      local r=EO[pl] or {}; EO[pl]=r
-      r.h=hi(pl.Character,Color3.fromRGB(80,180,255))
+  local zCount=0 local pCount=0
+  if S.ZESP then
+    for _,m in ipairs(zombies()) do
+      zCount=zCount+1
+      local r=EO[m] or {}; EO[m]=r; seen[m]=true
+      r.h=hi(m,Color3.fromRGB(255,60,60))
       if S.Lines and Drawing then
-        local hr=pl.Character:FindFirstChild("HumanoidRootPart")
+        if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(255,80,80) r.l.Transparency=1 end
+        local hr=m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head")
         if hr then
-          if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(80,180,255) r.l.Transparency=1 end
           local p,on=cam:WorldToViewportPoint(hr.Position)
           if on then r.l.From=org r.l.To=Vector2.new(p.X,p.Y) r.l.Visible=true
           else r.l.Visible=false end
@@ -359,6 +406,26 @@ local function updESP()
       end
     end
   end
+  if S.PESP then
+    for _,pl in ipairs(P:GetPlayers()) do
+      if pl~=LP and pl.Character then
+        pCount=pCount+1
+        seen[pl]=true
+        local r=EO[pl] or {}; EO[pl]=r
+        r.h=hi(pl.Character,Color3.fromRGB(80,180,255))
+        if S.Lines and Drawing then
+          local hr=pl.Character:FindFirstChild("HumanoidRootPart")
+          if hr then
+            if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(80,180,255) r.l.Transparency=1 end
+            local p,on=cam:WorldToViewportPoint(hr.Position)
+            if on then r.l.From=org r.l.To=Vector2.new(p.X,p.Y) r.l.Visible=true
+            else r.l.Visible=false end
+          end
+        end
+      end
+    end
+  end
+  lastESPCount={z=zCount,p=pCount}
   for k,r in pairs(EO) do
     if not seen[k] then
       if r.h then pcall(function() r.h:Destroy() end) end
@@ -417,9 +484,7 @@ local function aura()
   if not hr then return end
   for _,m in ipairs(zombies()) do
     local z=m:FindFirstChild("HumanoidRootPart")
-    if z and (z.Position-hr.Position).Magnitude<=S.AuraR then
-      pcall(function() kill(m) end)
-    end
+    if z and (z.Position-hr.Position).Magnitude<=S.AuraR then pcall(function() kill(m) end) end
   end
 end
 
@@ -430,8 +495,7 @@ local function fuzzUnlock()
     if unlockName(r.Name) then
       for id=1,300 do
         pcall(function()
-          if r:IsA("RemoteEvent") then r:FireServer(id)
-          else r:InvokeServer(id) end
+          if r:IsA("RemoteEvent") then r:FireServer(id) else r:InvokeServer(id) end
         end)
       end
       n=n+1
@@ -445,14 +509,28 @@ local function fuzzMoney()
     if moneyName(r.Name) then
       for _,v in ipairs{999999,1000000,2147483647} do
         pcall(function()
-          if r:IsA("RemoteEvent") then r:FireServer(v)
-          else r:InvokeServer(v) end
+          if r:IsA("RemoteEvent") then r:FireServer(v) else r:InvokeServer(v) end
         end)
       end
       n=n+1
     end
   end
   log("money fuzz: "..n.." remotes")
+end
+
+-- MONEY REPLAY
+local function replayMoney(value)
+  if not MoneyCapture then log("no money remote captured yet — earn money in-game first"); return false end
+  local na={}
+  for i=1,#MoneyCapture.args do
+    local v=MoneyCapture.args[i]
+    if type(v)=="number" then na[i]=value
+    else na[i]=v end
+  end
+  if #na==0 then na={value} end
+  local ok=fire(MoneyCapture.remote,table.unpack(na))
+  log("money replay: "..MoneyCapture.name.." value="..tostring(value).." ok="..tostring(ok))
+  return ok
 end
 
 -- MONEY SCAN
@@ -469,17 +547,12 @@ local function scanMoney()
   for k,v in pairs(LP:GetAttributes()) do
     if moneyName(k) then found[#found+1]={kind="attr",key=k,val=v} end
   end
-  for _,c in ipairs(LP:GetChildren()) do
-    if moneyName(c.Name) and (c:IsA("IntValue") or c:IsA("NumberValue")) then
-      found[#found+1]={kind="val",obj=c,val=c.Value}
-    end
-  end
   return found
 end
 local function setMoney(v)
   local f=scanMoney()
   for _,x in ipairs(f) do
-    if x.kind=="ls" or x.kind=="val" then pcall(function() x.obj.Value=v end)
+    if x.kind=="ls" then pcall(function() x.obj.Value=v end)
     elseif x.kind=="attr" then pcall(function() LP:SetAttribute(x.key,v) end) end
   end
   log("setMoney: "..tostring(v).." on "..#f.." targets")
@@ -496,13 +569,9 @@ local function setFly(on)
   if on then
     h.PlatformStand=true
     flyBV=Instance.new("BodyVelocity")
-    flyBV.MaxForce=Vector3.new(1e5,1e5,1e5)
-    flyBV.Velocity=Vector3.new(0,50,0)
-    flyBV.Parent=hr
+    flyBV.MaxForce=Vector3.new(1e5,1e5,1e5) flyBV.Velocity=Vector3.new(0,50,0) flyBV.Parent=hr
     flyG=Instance.new("BodyGyro")
-    flyG.MaxTorque=Vector3.new(1e5,1e5,1e5)
-    flyG.P=10000
-    flyG.Parent=hr
+    flyG.MaxTorque=Vector3.new(1e5,1e5,1e5) flyG.P=10000 flyG.Parent=hr
     log("flight on")
   else
     h.PlatformStand=false
@@ -513,8 +582,7 @@ local function setFly(on)
 end
 local function updFly()
   if not S.Fly or not flyBV then return end
-  local cam=WS.CurrentCamera
-  if not cam then return end
+  local cam=WS.CurrentCamera if not cam then return end
   local mv=Vector3.new()
   if UI_:IsKeyDown(Enum.KeyCode.W) then mv=mv+cam.CFrame.LookVector end
   if UI_:IsKeyDown(Enum.KeyCode.S) then mv=mv-cam.CFrame.LookVector end
@@ -583,24 +651,15 @@ local function setAD(on)
   end
 end
 
--- ============================================================
--- UI CORE
--- ============================================================
+-- UI
 local function pgui()
-  local used="?"
   local o,g=pcall(function()
-    if gethui then used="gethui"; return gethui() end
-    used="CoreGui"; return game:GetService("CoreGui")
+    if gethui then return gethui() end
+    return game:GetService("CoreGui")
   end)
-  if o and g and typeof(g)=="Instance" then
-    print("[NX] gui parent: "..used)
-    return g
-  end
-  local pg=LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui",5)
-  print("[NX] gui parent: PlayerGui (fallback)")
-  return pg
+  if o and g and typeof(g)=="Instance" then return g end
+  return LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui",5)
 end
-
 local BG=Color3.fromRGB(16,16,26)
 local LN=Color3.fromRGB(255,255,255)
 local AC=Color3.fromRGB(140,100,255)
@@ -695,9 +754,23 @@ end
 -- TABS
 local TB={}
 TB.esp=function(p)
-  tgl(p,"ESP Highlights","ESP",function(on) if on then updESP() else clearESP() end end)
+  tgl(p,"ESP Master","ESP",function(on) if on then updESP() else clearESP() end end)
+  tgl(p,"Zombie ESP (red)","ZESP",function() end)
+  tgl(p,"Player ESP (blue)","PESP",function() end)
   tgl(p,"ESP Snaplines","Lines",function() end)
   btn(p,"Refresh ESP",function() updESP() log("ESP refreshed") end)
+  btn(p,"ESP Test / Diagnostics",function()
+    local z=zombies()
+    local pls={}
+    for _,pl in ipairs(P:GetPlayers()) do
+      if pl~=LP then
+        pls[#pls+1]=pl.Name..(pl.Character and "(char)" or "(no char)")
+      end
+    end
+    log("zombies detected: "..#z)
+    log("players detected: "..#pls.." ["..table.concat(pls,", ").."]")
+    log("last ESP counts: z="..lastESPCount.z.." p="..lastESPCount.p)
+  end)
   if not Drawing then lbl(p,"Drawing API not available — highlights only.",11,RED) end
 end
 TB.combat=function(p)
@@ -705,18 +778,12 @@ TB.combat=function(p)
   sld(p,"Kill Aura Range","AuraR",10,200)
   tgl(p,"Instant Kill (auto, 50 studs)","IK",function() end)
   btn(p,"Instant Kill Nearest",function()
-    local zs=zombies()
-    if #zs==0 then log("no zombies") return end
-    local c=LP.Character
-    local hr=c and c:FindFirstChild("HumanoidRootPart")
-    if not hr then return end
+    local zs=zombies() if #zs==0 then log("no zombies") return end
+    local c=LP.Character local hr=c and c:FindFirstChild("HumanoidRootPart") if not hr then return end
     local best,bd=nil,math.huge
     for _,z in ipairs(zs) do
       local zh=z:FindFirstChild("HumanoidRootPart")
-      if zh then
-        local d=(zh.Position-hr.Position).Magnitude
-        if d<bd then best,bd=z,d end
-      end
+      if zh then local d=(zh.Position-hr.Position).Magnitude if d<bd then best,bd=z,d end end
     end
     if best then kill(best) end
   end)
@@ -731,51 +798,80 @@ TB.detect=function(p)
   tgl(p,"Auto-Detect","AD",setAD)
   lbl(p,"Scans zombies every heartbeat, fires combat remote in range.",12,TD)
   btn(p,"Scan Remotes",function()
-    local n,c,u,m=0,0,0,0
+    local n,c,u,m,a=0,0,0,0,0
     for _,r in ipairs(allRemotes()) do
       n=n+1
       if combatName(r.Name) then c=c+1 end
       if unlockName(r.Name) then u=u+1 end
       if moneyName(r.Name) then m=m+1 end
+      if ammoName(r.Name) then a=a+1 end
     end
-    log(string.format("remotes: %d | combat=%d unlock=%d money=%d",n,c,u,m))
+    log(string.format("remotes: %d | combat=%d unlock=%d money=%d ammo=%d",n,c,u,m,a))
   end)
 end
 TB.unlocks=function(p)
   btn(p,"Unlock All (fuzz 1-300)",fuzzUnlock)
-  btn(p,"Unlock All (aggressive 1-500)",function()
-    for _,r in ipairs(allRemotes()) do
-      if unlockName(r.Name) then
-        for id=1,500 do
-          pcall(function()
-            if r:IsA("RemoteEvent") then r:FireServer(id)
-            else r:InvokeServer(id) end
-          end)
-        end
+  btn(p,"Replay Captured Unlock Remote",function()
+    if not UnlockCapture then log("no unlock remote captured — open shop once"); return end
+    for id=1,300 do
+      local na={}
+      for i=1,#UnlockCapture.args do
+        local v=UnlockCapture.args[i]
+        if type(v)=="number" then na[i]=id else na[i]=v end
       end
+      if #na==0 then na={id} end
+      fire(UnlockCapture.remote,table.unpack(na))
     end
-    log("aggressive unlock done")
+    log("replayed "..UnlockCapture.name.." with 1-300")
   end)
-  lbl(p,"Fires remotes with unlock/purchase/equip/skin/weapon/buy names.",12,TD)
+  lbl(p,"Unlock remote: "..(UnlockCapture and UnlockCapture.name or "none captured"),12,UnlockCapture and GRN or TD)
+  lbl(p,"Open shop/armory once to capture the unlock remote.",11,TD)
 end
 TB.movement=function(p)
   tgl(p,"Flight","Fly",setFly)
   sld(p,"Fly Speed","FlySpeed",20,200)
-  tgl(p,"Speed Boost","Speed",forceSpeed)
+  tgl(p,"Speed Boost","Speed",function(on) if on then forceSpeed() end end)
   sld(p,"WalkSpeed","SpdVal",16,300,forceSpeed)
   btn(p,"Teleport to Mouse",function()
     local ms=LP:GetMouse()
     if ms and ms.Hit then tp(ms.Hit.Position) log("tp to cursor") end
   end)
   btn(p,"Teleport to Random Zombie",function()
-    local zs=zombies()
-    if #zs==0 then log("no zombies") return end
+    local zs=zombies() if #zs==0 then log("no zombies") return end
     local z=zs[math.random(1,#zs)]
     local hr=z:FindFirstChild("HumanoidRootPart")
     if hr then tp(hr.Position) log("tp to zombie") end
   end)
 end
+TB.weapon=function(p)
+  tgl(p,"Infinite Ammo (hook)","InfiniteAmmo",installAmmoHook)
+  lbl(p,"Hooks ChangeMagAndAmmo remote — sets ammo arg to 999999.",11,TD)
+  btn(p,"Manual Ammo Refill (scan tools)",function()
+    local n=0
+    local char=LP.Character
+    local bp=LP:FindFirstChild("Backpack")
+    local function scan(container)
+      if not container then return end
+      for _,tool in ipairs(container:GetChildren()) do
+        if tool:IsA("Tool") then
+          local gs=tool:FindFirstChild("GunScript_Server")
+          if gs then
+            local mag=gs:FindFirstChild("Mag")
+            local ammo=gs:FindFirstChild("Ammo")
+            if mag and mag:IsA("ValueBase") then mag.Value=999999 end
+            if ammo and ammo:IsA("ValueBase") then ammo.Value=999999 end
+            n=n+1
+          end
+        end
+      end
+    end
+    scan(char) scan(bp)
+    log("manual ammo refill: "..n.." guns")
+  end)
+end
 TB.economy=function(p)
+  lbl(p,"Money remote: "..(MoneyCapture and (MoneyCapture.name.." (captured "..MoneyCapture.time..")") or "none yet"),12,MoneyCapture and GRN or TD)
+  lbl(p,"Server-authoritative games: local SetValue is visual only. Use Replay below.",11,YEL)
   btn(p,"Scan Money Values",function()
     local f=scanMoney()
     log("money scan: "..#f.." targets")
@@ -783,31 +879,35 @@ TB.economy=function(p)
       log("  "..x.kind.." "..(x.obj and x.obj.Name or x.key).." = "..tostring(x.val))
     end
   end)
-  btn(p,"Set Money 999999 (local)",function()
+  btn(p,"Set Money 999999 (LOCAL - visual only)",function()
     local n=setMoney(999999)
     if n==0 then log("no local money values found") end
   end)
-  btn(p,"Fuzz Money Remotes",fuzzMoney)
-  btn(p,"Fuzz All Money Args",function()
-    for _,r in ipairs(allRemotes()) do
-      if moneyName(r.Name) then
-        for _,v in ipairs{999999,1000000,999999999,-1} do
-          pcall(function()
-            if r:IsA("RemoteEvent") then r:FireServer(v)
-            else r:InvokeServer(v) end
-          end)
-        end
-      end
-    end
-    log("money arg fuzz done")
+  btn(p,"Replay Captured Money Remote (999999)",function()
+    replayMoney(999999)
   end)
-  lbl(p,"Local set works if game trusts client.",11,TD)
+  btn(p,"Replay Money Remote x10 (999999)",function()
+    for i=1,10 do
+      task.wait(0.1)
+      replayMoney(999999)
+    end
+  end)
+  btn(p,"Show Captured Money Remote Args",function()
+    if not MoneyCapture then log("no money remote captured"); return end
+    log("remote: "..MoneyCapture.name)
+    for i,v in ipairs(MoneyCapture.args) do
+      log("  arg["..i.."] = "..tostring(v).." ("..typeof(v)..")")
+    end
+  end)
+  btn(p,"Fuzz Money Remotes",fuzzMoney)
+  lbl(p,"Earn money once in-game to capture the real remote, then Replay.",11,TD)
 end
 TB.security=function(p)
-  tgl(p,"Admin/Owner Detect","AdminDetect",setAdminDetect)
+  tgl(p,"Staff/Owner Detect","AdminDetect",setAdminDetect)
   tgl(p,"Auto-Hop When Detected","AutoHop",function() end)
   sld(p,"Hop Cooldown (sec)","HopCooldown",5,60)
-  lbl(p,"Detects admins via watchlist, name patterns, attributes, tags, and tools.",11,TD)
+  tgl(p,"Anti-Cheat Bypass (block kick/ban)","ACBypass",installACHook)
+  lbl(p,"AC bypass blocks kick/ban/detect remotes + self-kick.",11,TD)
   local wlBox=Instance.new("TextBox")
   wlBox.Size=UDim2.new(1,0,0,60)
   wlBox.BackgroundColor3=Color3.fromRGB(30,30,46)
@@ -832,20 +932,18 @@ TB.security=function(p)
     local found=0
     for _,pl in ipairs(P:GetPlayers()) do
       if pl~=LP then
-        local isAdm,why=isAdminPlayer(pl)
-        if isAdm then log("ADMIN: "..pl.Name.." ("..(why or "?")..")") found=found+1 end
+        local isAdm,why=isStaffPlayer(pl)
+        if isAdm then log("STAFF: "..pl.Name.." ("..(why or "?")..")") found=found+1 end
       end
     end
-    if found==0 then log("no admins detected") end
+    if found==0 then log("no staff detected") end
   end)
   btn(p,"Manual Hop to Quiet Server",function() task.spawn(hopToQuietServer) end)
   btn(p,"Show Server Info",function()
     log("PlaceId: "..tostring(game.PlaceId))
     log("JobId: "..tostring(game.JobId))
-    log("Players: "..#P:GetPlayers())
-    log("MaxPlayers: "..tostring(P.MaxPlayers))
+    log("Players: "..#P:GetPlayers().." / "..P.MaxPlayers)
   end)
-  lbl(p,"Auto-hop picks server with lowest player count from Roblox server list.",11,TD)
 end
 TB.misc=function(p)
   tgl(p,"Transparent World","Trans",setTrans)
@@ -859,7 +957,7 @@ TB.misc=function(p)
   btn(p,"Toggle All Off",function()
     S.ESP=false S.Lines=false S.IK=false S.AD=false S.Trans=false
     S.Fly=false S.Speed=false S.AntiAFK=false S.Aura=false
-    S.AdminDetect=false
+    S.AdminDetect=false S.InfiniteAmmo=false S.ACBypass=false
     clearESP()
     if flyBV then flyBV:Destroy() flyBV=nil end
     if flyG then flyG:Destroy() flyG=nil end
@@ -891,19 +989,22 @@ TB.audit=function(p)
 end
 TB.debug=function(p)
   lbl(p,"Spy: "..(spyOK and "ACTIVE" or "FAILED"),13,spyOK and GRN or RED)
-  lbl(p,"Captured remote: "..(capR and capR.Name or "none"),12,capR and GRN or TD)
+  lbl(p,"Ammo hook: "..(AmmoHookActive and "ACTIVE" or "OFF"),13,AmmoHookActive and GRN or TD)
+  lbl(p,"AC hook: "..(ACHookActive and "ACTIVE" or "OFF"),13,ACHookActive and GRN or TD)
+  lbl(p,"Captured combat: "..(capR and capR.Name or "none"),12,capR and GRN or TD)
+  lbl(p,"Captured money: "..(MoneyCapture and MoneyCapture.name or "none"),12,MoneyCapture and GRN or TD)
   lbl(p,"Total remotes: "..#allRemotes(),12,TM)
   btn(p,"List All Remotes",function()
     local n=0
     for _,r in ipairs(allRemotes()) do
       log("REMOTE: "..r.Name.." ("..r.ClassName..")")
       n=n+1
-      if n>=60 then log("... truncated at 60"); break end
+      if n>=80 then log("... truncated at 80"); break end
     end
   end)
   btn(p,"Show Recent Remote Calls",function()
-    if #RecentCalls==0 then log("no calls captured yet") return end
-    local start=math.max(1,#RecentCalls-15)
+    if #RecentCalls==0 then log("no calls captured yet"); return end
+    local start=math.max(1,#RecentCalls-20)
     for i=start,#RecentCalls do
       local c=RecentCalls[i]
       log(c.time.." "..c.name.." ["..c.types.."]")
@@ -911,7 +1012,7 @@ TB.debug=function(p)
   end)
   btn(p,"Dump Character Info",function()
     local c=LP.Character
-    if not c then log("no character") return end
+    if not c then log("no character"); return end
     local h=c:FindFirstChildOfClass("Humanoid")
     if h then
       log("WalkSpeed: "..h.WalkSpeed.." | JumpPower: "..h.JumpPower.." | PlatformStand: "..tostring(h.PlatformStand))
@@ -954,11 +1055,8 @@ TB.account=function(p)
   end)
 end
 
--- ============================================================
--- UIRefs + toggle helpers
--- ============================================================
+-- UIRefs
 local UIRefs={}
-
 local function NX_ExpandUI()
   if not UIRefs.frame then return end
   UIRefs.frame.Size=UDim2.new(0,720,0,500)
@@ -985,20 +1083,14 @@ local function NX_ToggleUI()
   end
 end
 
--- ============================================================
--- FLOATING LOGO
--- ============================================================
 local function makeLogo(parentGui)
   for _,g in ipairs(parentGui:GetChildren()) do
     if g.Name=="NX_LOGO" then g:Destroy() end
   end
   local g=Instance.new("ScreenGui")
-  g.Name="NX_LOGO"
-  g.ResetOnSpawn=false
-  g.DisplayOrder=1000
-  g.Enabled=true
-  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-  g.Parent=parentGui
+  g.Name="NX_LOGO" g.ResetOnSpawn=false
+  g.DisplayOrder=1000 g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling g.Parent=parentGui
 
   local logo=Instance.new("TextButton")
   logo.Name="NXLogoBtn"
@@ -1019,8 +1111,7 @@ local function makeLogo(parentGui)
   local dragging,dragStart,startPos,moved
   logo.InputBegan:Connect(function(input)
     if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-      dragging=true
-      moved=false
+      dragging=true moved=false
       dragStart=input.Position
       startPos=logo.Position
     end
@@ -1035,54 +1126,37 @@ local function makeLogo(parentGui)
   UI_.InputEnded:Connect(function(input)
     if dragging and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
       dragging=false
-      if not moved then
-        NX_ToggleUI()
-      end
+      if not moved then NX_ToggleUI() end
     end
   end)
-
   print("[NX] logo created")
   return logo
 end
 
--- ============================================================
--- BUILD MAIN UI
--- ============================================================
 local function buildUI()
   local parent=pgui()
   for _,g in ipairs(parent:GetChildren()) do
     if g.Name=="NX_CHEAT_ENGINE" then g:Destroy() end
   end
-
   local g=Instance.new("ScreenGui")
-  g.Name="NX_CHEAT_ENGINE"
-  g.ResetOnSpawn=false
-  g.DisplayOrder=999
-  g.Enabled=true
-  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-  g.Parent=parent
+  g.Name="NX_CHEAT_ENGINE" g.ResetOnSpawn=false
+  g.DisplayOrder=999 g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling g.Parent=parent
 
   local mn=Instance.new("Frame")
   mn.Name="Main"
   mn.Size=UDim2.new(0,720,0,500)
   mn.Position=UDim2.new(0.5,-360,0.5,-250)
-  mn.BackgroundColor3=BG
-  mn.BackgroundTransparency=0.22
-  mn.BorderSizePixel=0
-  mn.Active=true
-  mn.Visible=true
-  mn.Parent=g
+  mn.BackgroundColor3=BG mn.BackgroundTransparency=0.22
+  mn.BorderSizePixel=0 mn.Active=true mn.Visible=true mn.Parent=g
   stroke(mn,LN,1,0.75)
   if UIBlur then pcall(function() UIBlur(mn) end) end
 
-  -- manual drag on frame
   local dragOn,dragStart,startPos
   mn.InputBegan:Connect(function(input)
     if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
       if input.Position.Y < mn.AbsolutePosition.Y+44 then
-        dragOn=true
-        dragStart=input.Position
-        startPos=mn.Position
+        dragOn=true dragStart=input.Position startPos=mn.Position
       end
     end
   end)
@@ -1105,7 +1179,7 @@ local function buildUI()
   tt.TextXAlignment=Enum.TextXAlignment.Left tt.Parent=mn
 
   local vr=Instance.new("TextLabel")
-  vr.BackgroundTransparency=1 vr.Text="v1.5" vr.TextColor3=TD
+  vr.BackgroundTransparency=1 vr.Text="v1.7" vr.TextColor3=TD
   vr.Font=Enum.Font.Gotham vr.TextSize=12
   vr.Size=UDim2.new(0,60,0,20) vr.Position=UDim2.new(1,-110,0,16) vr.Parent=mn
 
@@ -1141,25 +1215,17 @@ local function buildUI()
   local cl=Instance.new("UIListLayout")
   cl.SortOrder=Enum.SortOrder.LayoutOrder cl.Padding=UDim.new(0,6) cl.Parent=cf
 
-  UIRefs.frame=mn
-  UIRefs.side=sd
-  UIRefs.content=cf
-  UIRefs.minBtn=minBtn
-  UIRefs.closeBtn=closeBtn
+  UIRefs.frame=mn UIRefs.side=sd UIRefs.content=cf UIRefs.minBtn=minBtn UIRefs.closeBtn=closeBtn
 
   minBtn.MouseButton1Click:Connect(function()
-    if mn.Size.Y.Offset<=50 then
-      NX_ExpandUI()
-    else
-      NX_MinimizeUI()
-    end
+    if mn.Size.Y.Offset<=50 then NX_ExpandUI() else NX_MinimizeUI() end
   end)
 
   local tabs={
     {"esp","ESP"},{"combat","Combat"},{"detect","Auto-Detect"},
-    {"unlocks","Unlocks"},{"movement","Movement"},{"economy","Economy"},
-    {"security","Security"},{"misc","Misc"},{"debug","Debug"},
-    {"audit","Audit Log"},{"account","Account"}
+    {"unlocks","Unlocks"},{"weapon","Weapon"},{"movement","Movement"},
+    {"economy","Economy"},{"security","Security"},{"misc","Misc"},
+    {"debug","Debug"},{"audit","Audit Log"},{"account","Account"}
   }
   local tbs={}
   local function sel(id)
@@ -1199,52 +1265,22 @@ local function buildUI()
   log("NX CHEAT ENGINE loaded")
 end
 
--- ============================================================
--- KEY GATE
--- ============================================================
 local function gate(reason)
   local parent=pgui()
   for _,g in ipairs(parent:GetChildren()) do
     if g.Name=="NX_KEY_GATE" then g:Destroy() end
   end
   local g=Instance.new("ScreenGui")
-  g.Name="NX_KEY_GATE"
-  g.ResetOnSpawn=false
-  g.DisplayOrder=1001
-  g.Enabled=true
-  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-  g.Parent=parent
+  g.Name="NX_KEY_GATE" g.ResetOnSpawn=false
+  g.DisplayOrder=1001 g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling g.Parent=parent
 
   local f=Instance.new("Frame")
-  f.Size=UDim2.new(0,360,0,220)
-  f.Position=UDim2.new(0.5,-180,0.5,-110)
-  f.BackgroundColor3=BG
-  f.BackgroundTransparency=0.18
-  f.BorderSizePixel=0
-  f.Active=true
-  f.Parent=g
+  f.Size=UDim2.new(0,360,0,220) f.Position=UDim2.new(0.5,-180,0.5,-110)
+  f.BackgroundColor3=BG f.BackgroundTransparency=0.18
+  f.BorderSizePixel=0 f.Active=true f.Parent=g
   stroke(f,LN,1,0.7)
   if UIBlur then pcall(function() UIBlur(f) end) end
-
-  local dragOn,dragStart,startPos
-  f.InputBegan:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-      dragOn=true
-      dragStart=input.Position
-      startPos=f.Position
-    end
-  end)
-  UI_.InputChanged:Connect(function(input)
-    if dragOn and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-      local d=input.Position-dragStart
-      f.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
-    end
-  end)
-  UI_.InputEnded:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-      dragOn=false
-    end
-  end)
 
   local tt=Instance.new("TextLabel")
   tt.BackgroundTransparency=1 tt.Text="NX CHEAT ENGINE" tt.TextColor3=AC
@@ -1285,24 +1321,19 @@ local function gate(reason)
     if not db then st.TextColor3=RED st.Text="db fail: "..tostring(er) return end
     local ok,en,rs=checkKey(k,db)
     if ok then
-      Ses.key=k
-      Ses.entry=en
-      st.TextColor3=AC
-      st.Text="accepted"
+      Ses.key=k Ses.entry=en
+      st.TextColor3=AC st.Text="accepted"
       print("[NX] key accepted")
       task.wait(0.3)
       g:Destroy()
       buildUI()
     else
-      st.TextColor3=RED
-      st.Text="rejected: "..tostring(rs)
+      st.TextColor3=RED st.Text="rejected: "..tostring(rs)
     end
   end)
-
   print("[NX] gate shown")
 end
 
--- LOOPS
 local lastESPLog
 RS.RenderStepped:Connect(function()
   if not Ses.key then return end
@@ -1311,6 +1342,10 @@ RS.RenderStepped:Connect(function()
     log("ESP err: "..tostring(err)); lastESPLog=tick()
   end
   pcall(updFly)
+  pcall(forceSpeed)
+end)
+RS.Stepped:Connect(function()
+  if not Ses.key then return end
   pcall(forceSpeed)
 end)
 RS.Heartbeat:Connect(function()
@@ -1324,9 +1359,7 @@ RS.Heartbeat:Connect(function()
       if hr then
         for _,z in ipairs(zombies()) do
           local zh=z:FindFirstChild("HumanoidRootPart")
-          if zh and (zh.Position-hr.Position).Magnitude<50 then
-            pcall(function() kill(z) end)
-          end
+          if zh and (zh.Position-hr.Position).Magnitude<50 then pcall(function() kill(z) end) end
         end
       end
     end)
@@ -1336,9 +1369,9 @@ end)
 LP.CharacterAdded:Connect(function()
   task.wait(2)
   if S.AdminDetect then setAdminDetect(true) end
+  if S.InfiniteAmmo then installAmmoHook() end
+  if S.ACBypass then installACHook() end
 end)
 
 print("[NX] booting...")
-gate()
-
 gate()
