@@ -1,0 +1,14 @@
+{
+  "keys": [
+    {
+      "key": "NX-FREE-0000-0000",
+      "tier": "free",
+      "expires": "never"
+    },
+    {
+      "key": "NX-PREM-1111-2222",
+      "tier": "premium",
+      "expires": "2027-01-01"
+    }
+  ]
+}
