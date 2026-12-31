@@ -1,4 +1,4 @@
--- NX CHEAT ENGINE v1.4 — Operation Z-Day
+-- NX CHEAT ENGINE v1.5 — Operation Z-Day
 local KEY_URL = "https://raw.githubusercontent.com/ANONIMCHR/key-cheat/refs/heads/main/keys.json"
 
 local P=game:GetService("Players")
@@ -20,9 +20,11 @@ end)()
 local Logs={}
 local LogRebuild
 local function log(m)
-  table.insert(Logs,string.format("[%s] %s",os.date("%H:%M:%S"),tostring(m)))
+  local line=string.format("[%s] %s",os.date("%H:%M:%S"),tostring(m))
+  table.insert(Logs,line)
   if #Logs>200 then table.remove(Logs,1) end
   if LogRebuild then LogRebuild() end
+  print("[NX] "..tostring(m))
 end
 
 -- KEY DB
@@ -54,13 +56,7 @@ local S={
   AntiAFK=false,Aura=false,AuraR=60,
   AdminDetect=false,AutoHop=true,HopCooldown=15
 }
-
--- ADMIN WATCHLIST (isi manual)
-local AdminWatchlist = {
-  -- "username1",
-  -- "owner_name",
-}
-
+local AdminWatchlist={}
 local Ses={key=nil,entry=nil}
 
 -- RECENT CALLS
@@ -99,9 +95,7 @@ end
 local function allRemotes()
   local t={}
   for _,o in ipairs(game:GetDescendants()) do
-    if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then
-      t[#t+1]=o
-    end
+    if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then t[#t+1]=o end
   end
   return t
 end
@@ -110,11 +104,8 @@ end
 local function fire(r,...)
   local a={...}
   local o=pcall(function()
-    if r:IsA("RemoteEvent") then
-      r:FireServer(table.unpack(a))
-    else
-      r:InvokeServer(table.unpack(a))
-    end
+    if r:IsA("RemoteEvent") then r:FireServer(table.unpack(a))
+    else r:InvokeServer(table.unpack(a)) end
   end)
   return o
 end
@@ -128,10 +119,7 @@ if hookfunction then
     old=hookfunction(p.FireServer,function(self,...)
       local a={...}
       pushCall(self.Name,a,false)
-      if combatName(self.Name) then
-        capR=self
-        capA=a
-      end
+      if combatName(self.Name) then capR=self capA=a end
       return old(self,...)
     end)
     p:Destroy()
@@ -142,10 +130,7 @@ if hookfunction then
     old=hookfunction(p.InvokeServer,function(self,...)
       local a={...}
       pushCall(self.Name,a,true)
-      if combatName(self.Name) then
-        capR=self
-        capA=a
-      end
+      if combatName(self.Name) then capR=self capA=a end
       return old(self,...)
     end)
     p:Destroy()
@@ -167,35 +152,25 @@ local function zombies()
   for _,m in ipairs(WS:GetChildren()) do check(m) end
   for _,name in ipairs{"Zombies","Enemies","Mobs","NPCs","Monsters","Enemy"} do
     local f=WS:FindFirstChild(name)
-    if f then
-      for _,m in ipairs(f:GetChildren()) do check(m) end
-    end
+    if f then for _,m in ipairs(f:GetChildren()) do check(m) end end
   end
   return t
 end
 
--- ============================================================
 -- ADMIN DETECTION
--- ============================================================
 local function isAdminPlayer(pl)
   if pl==LP then return false,"self" end
-
-  -- 1. watchlist
   for _,a in ipairs(AdminWatchlist) do
     if pl.Name:lower()==a:lower() or pl.DisplayName:lower()==a:lower() then
       return true,"watchlist:"..a
     end
   end
-
-  -- 2. name patterns
   local nm=pl.Name:lower()
   local dn=pl.DisplayName:lower()
   for _,pat in ipairs{"admin","owner","mod","creator","staff","dev_","_dev","zdaydev"} do
     if nm:find(pat,1,true) then return true,"name:"..pat end
     if dn:find(pat,1,true) then return true,"display:"..pat end
   end
-
-  -- 3. attributes
   local ok,attrs=pcall(function() return pl:GetAttributes() end)
   if ok and type(attrs)=="table" then
     for k,v in pairs(attrs) do
@@ -211,8 +186,6 @@ local function isAdminPlayer(pl)
       end
     end
   end
-
-  -- 4. tags
   local ok2,tags=pcall(function() return pl:GetTags() end)
   if ok2 and type(tags)=="table" then
     for _,tag in ipairs(tags) do
@@ -222,8 +195,6 @@ local function isAdminPlayer(pl)
       end
     end
   end
-
-  -- 5. character tools
   if pl.Character then
     for _,tool in ipairs(pl.Character:GetChildren()) do
       if tool:IsA("Tool") then
@@ -234,8 +205,6 @@ local function isAdminPlayer(pl)
       end
     end
   end
-
-  -- 6. Backpack tools
   local bp=pl:FindFirstChild("Backpack")
   if bp then
     for _,tool in ipairs(bp:GetChildren()) do
@@ -247,16 +216,12 @@ local function isAdminPlayer(pl)
       end
     end
   end
-
   return false
 end
 
--- ============================================================
 -- SERVER HOP
--- ============================================================
 local lastHop=0
 local hopping=false
-
 local function hopToQuietServer()
   if hopping then return end
   if tick()-lastHop < S.HopCooldown then
@@ -266,13 +231,9 @@ local function hopToQuietServer()
   hopping=true
   lastHop=tick()
   log("scanning servers...")
-
   local placeId=game.PlaceId
   local ok,body=pcall(function()
-    return game:HttpGet(string.format(
-      "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
-      placeId
-    ))
+    return game:HttpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",placeId))
   end)
   if not ok or not body then
     log("server list failed, random hop")
@@ -280,7 +241,6 @@ local function hopToQuietServer()
     hopping=false
     return
   end
-
   local ok2,data=pcall(function() return HS:JSONDecode(body) end)
   if not ok2 or type(data)~="table" or not data.data then
     log("parse failed, random hop")
@@ -288,13 +248,10 @@ local function hopToQuietServer()
     hopping=false
     return
   end
-
   local best,bestCount=nil,math.huge
   for _,srv in ipairs(data.data) do
     if srv.id and srv.id~=game.JobId and srv.playing then
-      if srv.playing>0 and srv.playing<bestCount then
-        best,bestCount=srv,srv.playing
-      end
+      if srv.playing>0 and srv.playing<bestCount then best,bestCount=srv,srv.playing end
     end
   end
   if not best then
@@ -304,12 +261,9 @@ local function hopToQuietServer()
       end
     end
   end
-
   if best then
     log("hopping to server with "..bestCount.." players")
-    local ok3,err=pcall(function()
-      TS_:TeleportToPlaceInstance(placeId,best.id,LP)
-    end)
+    local ok3,err=pcall(function() TS_:TeleportToPlaceInstance(placeId,best.id,LP) end)
     if not ok3 then
       log("hop err: "..tostring(err))
       pcall(function() TS_:Teleport(placeId) end)
@@ -321,17 +275,14 @@ local function hopToQuietServer()
   hopping=false
 end
 
--- admin scan loop
 local admC
 local function setAdminDetect(on)
   if on then
     if admC then return end
     admC=RS.Heartbeat:Connect(function()
       if not S.AdminDetect then return end
-      -- throttle: every 2s
       if not setAdminDetect._last or tick()-setAdminDetect._last<2 then return end
       setAdminDetect._last=tick()
-
       for _,pl in ipairs(P:GetPlayers()) do
         if pl~=LP then
           local isAdm,why=isAdminPlayer(pl)
@@ -353,9 +304,7 @@ local function setAdminDetect(on)
   end
 end
 
--- ============================================================
 -- ESP
--- ============================================================
 local EO={}
 local function clearESP()
   for _,o in pairs(EO) do
@@ -366,11 +315,7 @@ local function clearESP()
 end
 local function hi(m,c)
   local h=m:FindFirstChild("NX_H")
-  if not h then
-    h=Instance.new("Highlight")
-    h.Name="NX_H"
-    h.Parent=m
-  end
+  if not h then h=Instance.new("Highlight") h.Name="NX_H" h.Parent=m end
   h.Adornee=m
   h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
   h.FillTransparency=1
@@ -389,22 +334,12 @@ local function updESP()
     local r=EO[m] or {}; EO[m]=r; seen[m]=true
     r.h=hi(m,Color3.fromRGB(255,60,60))
     if S.Lines and Drawing then
-      if not r.l then
-        r.l=Drawing.new("Line")
-        r.l.Thickness=1.5
-        r.l.Color=Color3.fromRGB(255,80,80)
-        r.l.Transparency=1
-      end
+      if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(255,80,80) r.l.Transparency=1 end
       local hr=m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head")
       if hr then
         local p,on=cam:WorldToViewportPoint(hr.Position)
-        if on then
-          r.l.From=org
-          r.l.To=Vector2.new(p.X,p.Y)
-          r.l.Visible=true
-        else
-          r.l.Visible=false
-        end
+        if on then r.l.From=org r.l.To=Vector2.new(p.X,p.Y) r.l.Visible=true
+        else r.l.Visible=false end
       end
     end
   end
@@ -416,20 +351,10 @@ local function updESP()
       if S.Lines and Drawing then
         local hr=pl.Character:FindFirstChild("HumanoidRootPart")
         if hr then
-          if not r.l then
-            r.l=Drawing.new("Line")
-            r.l.Thickness=1.5
-            r.l.Color=Color3.fromRGB(80,180,255)
-            r.l.Transparency=1
-          end
+          if not r.l then r.l=Drawing.new("Line") r.l.Thickness=1.5 r.l.Color=Color3.fromRGB(80,180,255) r.l.Transparency=1 end
           local p,on=cam:WorldToViewportPoint(hr.Position)
-          if on then
-            r.l.From=org
-            r.l.To=Vector2.new(p.X,p.Y)
-            r.l.Visible=true
-          else
-            r.l.Visible=false
-          end
+          if on then r.l.From=org r.l.To=Vector2.new(p.X,p.Y) r.l.Visible=true
+          else r.l.Visible=false end
         end
       end
     end
@@ -480,10 +405,7 @@ local function kill(t)
       else na[i]=v end
     end
   end
-  if t and not rep then
-    na[#na+1]=t
-    na[#na+1]=999999
-  end
+  if t and not rep then na[#na+1]=t na[#na+1]=999999 end
   local ok=fire(r,table.unpack(na))
   if ok then log("kill fired: "..r.Name) end
   return ok
@@ -533,7 +455,7 @@ local function fuzzMoney()
   log("money fuzz: "..n.." remotes")
 end
 
--- MONEY SCANNER
+-- MONEY SCAN
 local function scanMoney()
   local found={}
   local ls=LP:FindFirstChild("leaderstats")
@@ -557,11 +479,8 @@ end
 local function setMoney(v)
   local f=scanMoney()
   for _,x in ipairs(f) do
-    if x.kind=="ls" or x.kind=="val" then
-      pcall(function() x.obj.Value=v end)
-    elseif x.kind=="attr" then
-      pcall(function() LP:SetAttribute(x.key,v) end)
-    end
+    if x.kind=="ls" or x.kind=="val" then pcall(function() x.obj.Value=v end)
+    elseif x.kind=="attr" then pcall(function() LP:SetAttribute(x.key,v) end) end
   end
   log("setMoney: "..tostring(v).." on "..#f.." targets")
   return #f
@@ -664,15 +583,24 @@ local function setAD(on)
   end
 end
 
--- UI HELPERS
+-- ============================================================
+-- UI CORE
+-- ============================================================
 local function pgui()
+  local used="?"
   local o,g=pcall(function()
-    if gethui then return gethui() end
-    return game:GetService("CoreGui")
+    if gethui then used="gethui"; return gethui() end
+    used="CoreGui"; return game:GetService("CoreGui")
   end)
-  if o and g then return g end
-  return LP:WaitForChild("PlayerGui")
+  if o and g and typeof(g)=="Instance" then
+    print("[NX] gui parent: "..used)
+    return g
+  end
+  local pg=LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui",5)
+  print("[NX] gui parent: PlayerGui (fallback)")
+  return pg
 end
+
 local BG=Color3.fromRGB(16,16,26)
 local LN=Color3.fromRGB(255,255,255)
 local AC=Color3.fromRGB(140,100,255)
@@ -770,9 +698,7 @@ TB.esp=function(p)
   tgl(p,"ESP Highlights","ESP",function(on) if on then updESP() else clearESP() end end)
   tgl(p,"ESP Snaplines","Lines",function() end)
   btn(p,"Refresh ESP",function() updESP() log("ESP refreshed") end)
-  if not Drawing then
-    lbl(p,"Drawing API not available — highlights only.",11,RED)
-  end
+  if not Drawing then lbl(p,"Drawing API not available — highlights only.",11,RED) end
 end
 TB.combat=function(p)
   tgl(p,"Kill Aura","Aura",function() end)
@@ -878,14 +804,10 @@ TB.economy=function(p)
   lbl(p,"Local set works if game trusts client.",11,TD)
 end
 TB.security=function(p)
-  -- admin detect toggle
   tgl(p,"Admin/Owner Detect","AdminDetect",setAdminDetect)
   tgl(p,"Auto-Hop When Detected","AutoHop",function() end)
   sld(p,"Hop Cooldown (sec)","HopCooldown",5,60)
-
-  lbl(p,"Detects admins via watchlist, name patterns, attributes, tags, and tools. Auto-hops to quietest server.",11,TD)
-
-  -- watchlist display
+  lbl(p,"Detects admins via watchlist, name patterns, attributes, tags, and tools.",11,TD)
   local wlBox=Instance.new("TextBox")
   wlBox.Size=UDim2.new(1,0,0,60)
   wlBox.BackgroundColor3=Color3.fromRGB(30,30,46)
@@ -901,42 +823,29 @@ TB.security=function(p)
   wlBox.TextYAlignment=Enum.TextYAlignment.Top
   wlBox.Parent=p
   stroke(wlBox,AC,1,0.6)
-
   btn(p,"Save Watchlist",function()
     AdminWatchlist={}
-    for name in wlBox.Text:gmatch("[^,%s]+") do
-      AdminWatchlist[#AdminWatchlist+1]=name
-    end
+    for name in wlBox.Text:gmatch("[^,%s]+") do AdminWatchlist[#AdminWatchlist+1]=name end
     log("watchlist saved: "..#AdminWatchlist.." entries")
   end)
-
-  btn(p,"Scan Current Server For Admins",function()
+  btn(p,"Scan Current Server",function()
     local found=0
     for _,pl in ipairs(P:GetPlayers()) do
       if pl~=LP then
         local isAdm,why=isAdminPlayer(pl)
-        if isAdm then
-          log("ADMIN: "..pl.Name.." ("..(why or "?")..")")
-          found=found+1
-        end
+        if isAdm then log("ADMIN: "..pl.Name.." ("..(why or "?")..")") found=found+1 end
       end
     end
-    if found==0 then log("no admins detected in server") end
+    if found==0 then log("no admins detected") end
   end)
-
-  btn(p,"Manual Hop to Quiet Server",function()
-    task.spawn(hopToQuietServer)
-  end)
-
+  btn(p,"Manual Hop to Quiet Server",function() task.spawn(hopToQuietServer) end)
   btn(p,"Show Server Info",function()
     log("PlaceId: "..tostring(game.PlaceId))
     log("JobId: "..tostring(game.JobId))
     log("Players: "..#P:GetPlayers())
     log("MaxPlayers: "..tostring(P.MaxPlayers))
   end)
-
-  lbl(p,"Auto-hop picks the server with lowest player count (above 0) from Roblox's server list.",11,TD)
-  lbl(p,"Cooldown prevents spam-hopping after a detection.",11,TD)
+  lbl(p,"Auto-hop picks server with lowest player count from Roblox server list.",11,TD)
 end
 TB.misc=function(p)
   tgl(p,"Transparent World","Trans",setTrans)
@@ -1011,10 +920,7 @@ TB.debug=function(p)
     local hrp=c:FindFirstChild("HumanoidRootPart")
     if hrp then log("Pos: "..tostring(hrp.Position)) end
   end)
-  btn(p,"Clear Recent Calls",function()
-    RecentCalls={}
-    log("recent calls cleared")
-  end)
+  btn(p,"Clear Recent Calls",function() RecentCalls={} log("recent calls cleared") end)
   btn(p,"Replay Last Combat Call (999999)",function()
     if not capR then log("no combat remote captured"); return end
     local na={}
@@ -1035,8 +941,7 @@ TB.account=function(p)
   lbl(p,"Expires: "..(Ses.entry and tostring(Ses.entry.expires) or "N/A"),13)
   lbl(p,"HWID: "..HWID,11,TD)
   btn(p,"Copy Key",function()
-    if setclipboard and Ses.key then
-      setclipboard(Ses.key) log("key copied")
+    if setclipboard and Ses.key then setclipboard(Ses.key) log("key copied")
     else log("no clipboard") end
   end)
   btn(p,"Reload Key DB",function()
@@ -1049,21 +954,149 @@ TB.account=function(p)
   end)
 end
 
--- BUILD UI
-local function buildUI()
-  for _,g in ipairs(pgui():GetChildren()) do
-    if g.Name=="NX_CHEAT_ENGINE" then g:Destroy() end
+-- ============================================================
+-- UIRefs + toggle helpers
+-- ============================================================
+local UIRefs={}
+
+local function NX_ExpandUI()
+  if not UIRefs.frame then return end
+  UIRefs.frame.Size=UDim2.new(0,720,0,500)
+  if UIRefs.side then UIRefs.side.Visible=true end
+  if UIRefs.content then UIRefs.content.Visible=true end
+  if UIRefs.minBtn then UIRefs.minBtn.Text="—" end
+end
+local function NX_MinimizeUI()
+  if not UIRefs.frame then return end
+  UIRefs.frame.Size=UDim2.new(0,720,0,44)
+  if UIRefs.side then UIRefs.side.Visible=false end
+  if UIRefs.content then UIRefs.content.Visible=false end
+  if UIRefs.minBtn then UIRefs.minBtn.Text="+" end
+end
+local function NX_ToggleUI()
+  if not UIRefs.frame then return end
+  if UIRefs.frame.Visible then
+    UIRefs.frame.Visible=false
+    log("UI hidden (logo to show)")
+  else
+    UIRefs.frame.Visible=true
+    if UIRefs.frame.Size.Y.Offset<=50 then NX_ExpandUI() end
+    log("UI shown")
+  end
+end
+
+-- ============================================================
+-- FLOATING LOGO
+-- ============================================================
+local function makeLogo(parentGui)
+  for _,g in ipairs(parentGui:GetChildren()) do
+    if g.Name=="NX_LOGO" then g:Destroy() end
   end
   local g=Instance.new("ScreenGui")
-  g.Name="NX_CHEAT_ENGINE" g.ResetOnSpawn=false
-  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling g.Parent=pgui()
+  g.Name="NX_LOGO"
+  g.ResetOnSpawn=false
+  g.DisplayOrder=1000
+  g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+  g.Parent=parentGui
+
+  local logo=Instance.new("TextButton")
+  logo.Name="NXLogoBtn"
+  logo.Size=UDim2.new(0,64,0,64)
+  logo.Position=UDim2.new(0,20,0.5,-32)
+  logo.BackgroundColor3=BG
+  logo.BackgroundTransparency=0.15
+  logo.BorderSizePixel=0
+  logo.Text="NX"
+  logo.TextColor3=AC
+  logo.Font=Enum.Font.GothamBlack
+  logo.TextSize=22
+  logo.AutoButtonColor=false
+  logo.Parent=g
+  stroke(logo,AC,1.5,0.3)
+  if UIBlur then pcall(function() UIBlur(logo) end) end
+
+  local dragging,dragStart,startPos,moved
+  logo.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+      dragging=true
+      moved=false
+      dragStart=input.Position
+      startPos=logo.Position
+    end
+  end)
+  UI_.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+      local d=input.Position-dragStart
+      if math.abs(d.X)>4 or math.abs(d.Y)>4 then moved=true end
+      logo.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+    end
+  end)
+  UI_.InputEnded:Connect(function(input)
+    if dragging and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
+      dragging=false
+      if not moved then
+        NX_ToggleUI()
+      end
+    end
+  end)
+
+  print("[NX] logo created")
+  return logo
+end
+
+-- ============================================================
+-- BUILD MAIN UI
+-- ============================================================
+local function buildUI()
+  local parent=pgui()
+  for _,g in ipairs(parent:GetChildren()) do
+    if g.Name=="NX_CHEAT_ENGINE" then g:Destroy() end
+  end
+
+  local g=Instance.new("ScreenGui")
+  g.Name="NX_CHEAT_ENGINE"
+  g.ResetOnSpawn=false
+  g.DisplayOrder=999
+  g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+  g.Parent=parent
 
   local mn=Instance.new("Frame")
-  mn.Size=UDim2.new(0,720,0,500) mn.Position=UDim2.new(0.5,-360,0.5,-250)
-  mn.BackgroundColor3=BG mn.BackgroundTransparency=0.22
-  mn.BorderSizePixel=0 mn.Active=true mn.Draggable=true mn.Parent=g
+  mn.Name="Main"
+  mn.Size=UDim2.new(0,720,0,500)
+  mn.Position=UDim2.new(0.5,-360,0.5,-250)
+  mn.BackgroundColor3=BG
+  mn.BackgroundTransparency=0.22
+  mn.BorderSizePixel=0
+  mn.Active=true
+  mn.Visible=true
+  mn.Parent=g
   stroke(mn,LN,1,0.75)
   if UIBlur then pcall(function() UIBlur(mn) end) end
+
+  -- manual drag on frame
+  local dragOn,dragStart,startPos
+  mn.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+      if input.Position.Y < mn.AbsolutePosition.Y+44 then
+        dragOn=true
+        dragStart=input.Position
+        startPos=mn.Position
+      end
+    end
+  end)
+  UI_.InputChanged:Connect(function(input)
+    if dragOn and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+      local d=input.Position-dragStart
+      mn.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+    end
+  end)
+  UI_.InputEnded:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+      dragOn=false
+    end
+  end)
 
   local tt=Instance.new("TextLabel")
   tt.BackgroundTransparency=1 tt.Text="NX CHEAT ENGINE" tt.TextColor3=AC
@@ -1072,12 +1105,24 @@ local function buildUI()
   tt.TextXAlignment=Enum.TextXAlignment.Left tt.Parent=mn
 
   local vr=Instance.new("TextLabel")
-  vr.BackgroundTransparency=1 vr.Text="v1.4" vr.TextColor3=TD
+  vr.BackgroundTransparency=1 vr.Text="v1.5" vr.TextColor3=TD
   vr.Font=Enum.Font.Gotham vr.TextSize=12
   vr.Size=UDim2.new(0,60,0,20) vr.Position=UDim2.new(1,-110,0,16) vr.Parent=mn
 
+  local closeBtn=Instance.new("TextButton")
+  closeBtn.Size=UDim2.new(0,30,0,28) closeBtn.Position=UDim2.new(1,-40,0,8)
+  closeBtn.BackgroundColor3=Color3.fromRGB(50,30,40) closeBtn.BackgroundTransparency=0.3
+  closeBtn.BorderSizePixel=0 closeBtn.Text="×" closeBtn.TextColor3=RED
+  closeBtn.Font=Enum.Font.GothamBold closeBtn.TextSize=20
+  closeBtn.AutoButtonColor=false closeBtn.Parent=mn
+  stroke(closeBtn,RED,1,0.6)
+  closeBtn.MouseButton1Click:Connect(function()
+    mn.Visible=false
+    log("UI closed (logo to reopen)")
+  end)
+
   local minBtn=Instance.new("TextButton")
-  minBtn.Size=UDim2.new(0,30,0,28) minBtn.Position=UDim2.new(1,-40,0,8)
+  minBtn.Size=UDim2.new(0,30,0,28) minBtn.Position=UDim2.new(1,-74,0,8)
   minBtn.BackgroundColor3=Color3.fromRGB(30,30,46) minBtn.BackgroundTransparency=0.3
   minBtn.BorderSizePixel=0 minBtn.Text="—" minBtn.TextColor3=TM
   minBtn.Font=Enum.Font.GothamBold minBtn.TextSize=16
@@ -1096,15 +1141,17 @@ local function buildUI()
   local cl=Instance.new("UIListLayout")
   cl.SortOrder=Enum.SortOrder.LayoutOrder cl.Padding=UDim.new(0,6) cl.Parent=cf
 
-  local minimized=false
+  UIRefs.frame=mn
+  UIRefs.side=sd
+  UIRefs.content=cf
+  UIRefs.minBtn=minBtn
+  UIRefs.closeBtn=closeBtn
+
   minBtn.MouseButton1Click:Connect(function()
-    minimized=not minimized
-    if minimized then
-      mn.Size=UDim2.new(0,720,0,44)
-      sd.Visible=false cf.Visible=false minBtn.Text="+"
+    if mn.Size.Y.Offset<=50 then
+      NX_ExpandUI()
     else
-      mn.Size=UDim2.new(0,720,0,500)
-      sd.Visible=true cf.Visible=true minBtn.Text="—"
+      NX_MinimizeUI()
     end
   end)
 
@@ -1146,24 +1193,58 @@ local function buildUI()
     tbs[id]=b
   end
   sel("esp")
+
+  makeLogo(parent)
+  print("[NX] main UI built and visible")
   log("NX CHEAT ENGINE loaded")
 end
 
+-- ============================================================
 -- KEY GATE
+-- ============================================================
 local function gate(reason)
-  for _,g in ipairs(pgui():GetChildren()) do
+  local parent=pgui()
+  for _,g in ipairs(parent:GetChildren()) do
     if g.Name=="NX_KEY_GATE" then g:Destroy() end
   end
   local g=Instance.new("ScreenGui")
-  g.Name="NX_KEY_GATE" g.ResetOnSpawn=false
-  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling g.Parent=pgui()
+  g.Name="NX_KEY_GATE"
+  g.ResetOnSpawn=false
+  g.DisplayOrder=1001
+  g.Enabled=true
+  g.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+  g.Parent=parent
 
   local f=Instance.new("Frame")
-  f.Size=UDim2.new(0,360,0,220) f.Position=UDim2.new(0.5,-180,0.5,-110)
-  f.BackgroundColor3=BG f.BackgroundTransparency=0.18
-  f.BorderSizePixel=0 f.Active=true f.Draggable=true f.Parent=g
+  f.Size=UDim2.new(0,360,0,220)
+  f.Position=UDim2.new(0.5,-180,0.5,-110)
+  f.BackgroundColor3=BG
+  f.BackgroundTransparency=0.18
+  f.BorderSizePixel=0
+  f.Active=true
+  f.Parent=g
   stroke(f,LN,1,0.7)
   if UIBlur then pcall(function() UIBlur(f) end) end
+
+  local dragOn,dragStart,startPos
+  f.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+      dragOn=true
+      dragStart=input.Position
+      startPos=f.Position
+    end
+  end)
+  UI_.InputChanged:Connect(function(input)
+    if dragOn and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+      local d=input.Position-dragStart
+      f.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+    end
+  end)
+  UI_.InputEnded:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+      dragOn=false
+    end
+  end)
 
   local tt=Instance.new("TextLabel")
   tt.BackgroundTransparency=1 tt.Text="NX CHEAT ENGINE" tt.TextColor3=AC
@@ -1204,15 +1285,21 @@ local function gate(reason)
     if not db then st.TextColor3=RED st.Text="db fail: "..tostring(er) return end
     local ok,en,rs=checkKey(k,db)
     if ok then
-      Ses.key=k Ses.entry=en
-      st.TextColor3=AC st.Text="accepted"
+      Ses.key=k
+      Ses.entry=en
+      st.TextColor3=AC
+      st.Text="accepted"
+      print("[NX] key accepted")
       task.wait(0.3)
       g:Destroy()
       buildUI()
     else
-      st.TextColor3=RED st.Text="rejected: "..tostring(rs)
+      st.TextColor3=RED
+      st.Text="rejected: "..tostring(rs)
     end
   end)
+
+  print("[NX] gate shown")
 end
 
 -- LOOPS
@@ -1246,19 +1333,12 @@ RS.Heartbeat:Connect(function()
   end
 end)
 
--- auto-start admin detect kalau key valid
 LP.CharacterAdded:Connect(function()
   task.wait(2)
   if S.AdminDetect then setAdminDetect(true) end
 end)
 
+print("[NX] booting...")
 gate()
-            pcall(function() kill(z) end)
-          end
-        end
-      end
-    end)
-  end
-end)
 
 gate()
