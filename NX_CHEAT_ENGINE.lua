@@ -6,7 +6,7 @@
 
 local CONFIG = {
     -- FULL raw URL to your keys.json — paste directly
-    KEY_URL    = "https://raw.githubusercontent.com/YOUR_GITHUB_USERNAME/NX_CHEAT_ENGINE/main/keys.json",
+    KEY_URL    = "https://raw.githubusercontent.com/ANONIMCHR/key-cheat/refs/heads/main/keys.json",
     -- FULL raw URL to this script (optional, for reference)
     SCRIPT_URL = "https://raw.githubusercontent.com/YOUR_GITHUB_USERNAME/NX_CHEAT_ENGINE/main/NX_CHEAT_ENGINE.lua",
     TITLE      = "NX CHEAT ENGINE",
